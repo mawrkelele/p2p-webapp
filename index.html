@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>P2P Калькулятор</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      /* Маппинг переменных Telegram → внутренние переменные.
+         Fallback-значения используются при открытии в обычном браузере. */
+      --bg:        var(--tg-theme-bg-color,          #0f1117);
+      --surface:   var(--tg-theme-secondary-bg-color,#1a1d27);
+      --surface2:  var(--tg-theme-section-bg-color,  #232637);
+      --accent:    var(--tg-theme-button-color,       #4f8ef7);
+      --accent-txt:var(--tg-theme-button-text-color,  #ffffff);
+      --accent-dim:var(--tg-theme-link-color,         #2d4f99);
+      --danger:    var(--tg-theme-destructive-text-color, #e05555);
+      --success:   #3dbc6e;
+      --text:      var(--tg-theme-text-color,         #e8eaf0);
+      --text-dim:  var(--tg-theme-hint-color,         #8b90a8);
+      --text-sub:  var(--tg-theme-subtitle-text-color,#8b90a8);
+      --border:    color-mix(in srgb, var(--tg-theme-hint-color, #8b90a8) 25%, transparent);
+      --radius:    10px;
+      --input-bg:  var(--tg-theme-bg-color,           #12151f);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Шапка ── */
+    #header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px 10px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    #header h2 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 8px;
+      letter-spacing: .3px;
+    }
+    .header-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .header-chip {
+      background: var(--surface2);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .header-chip span {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      margin-top: 1px;
+    }
+
+    /* ── Основной скролл ── */
+    #main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 16px 0;
+    }
+
+    /* ── Список переводов ── */
+    #transfers-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .transfer-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px 8px;
+      position: relative;
+    }
+    .transfer-row-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    .row-num {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: .6px;
+    }
+    .btn-del {
+      background: none;
+      border: none;
+      color: var(--danger);
+      font-size: 18px;
+      cursor: pointer;
+      line-height: 1;
+      padding: 0 2px;
+      opacity: .75;
+      transition: opacity .15s;
+    }
+    .btn-del:hover { opacity: 1; }
+
+    .fields-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .field-group label {
+      display: block;
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-bottom: 3px;
+    }
+    .field-group input {
+      width: 100%;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 600;
+      padding: 7px 10px;
+      outline: none;
+      transition: border-color .15s;
+    }
+    .field-group input:focus { border-color: var(--accent); }
+    .field-group input::placeholder { color: var(--text-dim); font-weight: 400; }
+
+    .profit-badge {
+      margin-top: 8px;
+      text-align: right;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .profit-badge .profit-val {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--success);
+    }
+    .profit-badge .profit-val.neg { color: var(--danger); }
+
+    /* ── Кнопка добавить ── */
+    #btn-add-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      margin-top: 10px;
+      padding: 11px;
+      background: var(--surface2);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      color: var(--accent);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s, border-color .15s;
+    }
+    #btn-add-row:hover { background: var(--accent-dim); border-color: var(--accent); }
+
+    /* ── Итоговая панель ── */
+    #summary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-top: 14px;
+      padding: 12px 14px;
+    }
+    #summary h3 {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: .7px;
+      margin-bottom: 10px;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .s-chip {
+      background: var(--surface2);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .s-chip label {
+      font-size: 10px;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: .5px;
+    }
+    .s-chip .s-val {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 2px;
+    }
+    .s-chip .s-val.accent { color: var(--accent); }
+    .s-chip .s-val.success { color: var(--success); }
+
+    /* ── Нижняя кнопка ── */
+    #footer {
+      padding: 12px 16px;
+      background: var(--bg);
+      border-top: 1px solid var(--border);
+      position: sticky;
+      bottom: 0;
+    }
+    #btn-finish {
+      width: 100%;
+      padding: 14px;
+      background: var(--accent);
+      border: none;
+      border-radius: var(--radius);
+      color: var(--accent-txt);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity .15s, transform .1s;
+      letter-spacing: .3px;
+    }
+    #btn-finish:active { transform: scale(.98); opacity: .9; }
+    #btn-finish:disabled { background: var(--accent-dim); cursor: not-allowed; opacity: .6; }
+
+    /* ── Модалка черновика ── */
+    #draft-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.65);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    #draft-modal.show { display: flex; }
+    .modal-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px 20px;
+      width: 100%;
+      max-width: 360px;
+    }
+    .modal-box h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .modal-box p {
+      font-size: 13px;
+      color: var(--text-dim);
+      line-height: 1.5;
+      margin-bottom: 18px;
+    }
+    .modal-btns {
+      display: flex;
+      gap: 10px;
+    }
+    .modal-btns button {
+      flex: 1;
+      padding: 11px;
+      border: none;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #btn-resume { background: var(--accent); color: var(--accent-txt); }
+    #btn-restart { background: var(--surface2); color: var(--text); }
+  </style>
+</head>
+<body>
+
+<!-- Модалка черновика -->
+<div id="draft-modal">
+  <div class="modal-box">
+    <h3>Найден черновик</h3>
+    <p id="draft-info">Продолжить с сохранённого места или начать заново?</p>
+    <div class="modal-btns">
+      <button id="btn-resume">Продолжить</button>
+      <button id="btn-restart">Заново</button>
+    </div>
+  </div>
+</div>
+
+<!-- Шапка -->
+<div id="header">
+  <h2>P2P Переводы</h2>
+  <div class="header-grid">
+    <div class="header-chip">КА <span id="hdr-cp">—</span></div>
+    <div class="header-chip">Ордер <span id="hdr-amount">—</span></div>
+    <div class="header-chip">Курс X <span id="hdr-x">—</span></div>
+    <div class="header-chip">Бонус <span id="hdr-bonus">—</span></div>
+  </div>
+</div>
+
+<!-- Список переводов -->
+<div id="main">
+  <div id="transfers-list"></div>
+
+  <button id="btn-add-row">＋ Добавить перевод</button>
+
+  <!-- Итог -->
+  <div id="summary">
+    <h3>Итог</h3>
+    <div class="summary-grid">
+      <div class="s-chip">
+        <label>Переведено</label>
+        <div class="s-val accent" id="s-transferred">0.00 $</div>
+      </div>
+      <div class="s-chip">
+        <label>Остаток</label>
+        <div class="s-val" id="s-remainder">—</div>
+      </div>
+      <div class="s-chip">
+        <label>Ср. спред</label>
+        <div class="s-val" id="s-spread">—</div>
+      </div>
+      <div class="s-chip">
+        <label>Профит</label>
+        <div class="s-val success" id="s-profit">0.00 $</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="height:14px"></div>
+</div>
+
+<!-- Нижняя кнопка -->
+<div id="footer">
+  <button id="btn-finish" disabled>Завершить</button>
+</div>
+
+<script>
+  // ── Инициализация Telegram WebApp ──────────────────────────────────────────
+  const tg = window.Telegram?.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    // Синхронизировать цвет нативной шапки и фона с темой
+    try { tg.setHeaderColor('secondary_bg_color'); } catch(e) {}
+    try { tg.setBackgroundColor('bg_color'); } catch(e) {}
+  }
+
+  // ── Параметры из URL ───────────────────────────────────────────────────────
+  let BUY_RATE = 0, BONUS_PCT = 7.3, CP = '', ORDER_AMOUNT = 0;
+  let draftKey = 'p2p_draft_default';
+
+  try {
+    const raw = new URLSearchParams(window.location.search).get('d');
+    if (raw) {
+      const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+      const info = JSON.parse(atob(b64));
+      BUY_RATE = parseFloat(info.x) || 0;
+      BONUS_PCT = parseFloat(info.bonus) || 7.3;
+      CP = info.cp || '';
+      ORDER_AMOUNT = parseFloat(info.amount) || 0;
+      // Ключ черновика привязан к параметрам ордера
+      draftKey = `p2p_draft_${BUY_RATE}_${ORDER_AMOUNT}`;
+    }
+  } catch (e) { /* нет параметров — ок */ }
+
+  // Шапка
+  document.getElementById('hdr-cp').textContent     = CP || '—';
+  document.getElementById('hdr-amount').textContent = ORDER_AMOUNT ? ORDER_AMOUNT.toFixed(2) + ' $' : '—';
+  document.getElementById('hdr-x').textContent      = BUY_RATE || '—';
+  document.getElementById('hdr-bonus').textContent  = BONUS_PCT + '%';
+
+  // ── Состояние ─────────────────────────────────────────────────────────────
+  let rows = []; // [{id, amount_usd, sell_rate}]
+  let nextId = 1;
+
+  // ── Расчёты ───────────────────────────────────────────────────────────────
+  function calcProfit(amount_usd, sell_rate) {
+    if (!BUY_RATE || !sell_rate || !amount_usd) return 0;
+    const mul = 1 + BONUS_PCT / 100;
+    const spread = (sell_rate * mul / BUY_RATE) - 1;
+    return amount_usd * spread;
+  }
+
+  function calcSummary() {
+    let totalAmt = 0, totalProfit = 0;
+    let weightedSpreadNum = 0;
+
+    for (const r of rows) {
+      const a = r.amount_usd, y = r.sell_rate;
+      if (!a) continue;
+      const p = calcProfit(a, y);
+      totalAmt += a;
+      totalProfit += p;
+      if (BUY_RATE && y) {
+        const mul = 1 + BONUS_PCT / 100;
+        weightedSpreadNum += ((y * mul / BUY_RATE) - 1) * a;
+      }
+    }
+
+    const avgSpread = totalAmt > 0 ? (weightedSpreadNum / totalAmt) * 100 : 0;
+    const remainder = ORDER_AMOUNT ? ORDER_AMOUNT - totalAmt : null;
+
+    return { totalAmt, totalProfit, avgSpread, remainder };
+  }
+
+  function buildPayload() {
+    const { totalAmt, totalProfit, avgSpread } = calcSummary();
+    const transfers = rows
+      .filter(r => r.amount_usd && r.sell_rate)
+      .map(r => ({
+        amount_usd: r.amount_usd,
+        sell_rate:  r.sell_rate,
+        profit_usd: parseFloat(calcProfit(r.amount_usd, r.sell_rate).toFixed(4)),
+      }));
+
+    const avgSellRate = totalAmt > 0
+      ? parseFloat((transfers.reduce((s, t) => s + t.sell_rate * t.amount_usd, 0) / totalAmt).toFixed(4))
+      : 0;
+
+    return {
+      buy_rate:         BUY_RATE,
+      bonus_pct:        BONUS_PCT,
+      avg_sell_rate:    avgSellRate,
+      transfers,
+      total_amount_usd: parseFloat(totalAmt.toFixed(4)),
+      total_profit_usd: parseFloat(totalProfit.toFixed(4)),
+      avg_spread:       parseFloat(avgSpread.toFixed(4)),
+    };
+  }
+
+  // ── Рендер ────────────────────────────────────────────────────────────────
+  function renderAll() {
+    const list = document.getElementById('transfers-list');
+    list.innerHTML = '';
+
+    rows.forEach((r, idx) => {
+      const profit = calcProfit(r.amount_usd, r.sell_rate);
+      const profitFmt = profit >= 0
+        ? '+' + profit.toFixed(4) + ' $'
+        : profit.toFixed(4) + ' $';
+      const profitClass = profit >= 0 ? 'profit-val' : 'profit-val neg';
+
+      const div = document.createElement('div');
+      div.className = 'transfer-row';
+      div.dataset.id = r.id;
+      div.innerHTML = `
+        <div class="transfer-row-header">
+          <span class="row-num">Перевод #${idx + 1}</span>
+          <button class="btn-del" data-id="${r.id}" title="Удалить">×</button>
+        </div>
+        <div class="fields-row">
+          <div class="field-group">
+            <label>Сумма ($)</label>
+            <input type="number" inputmode="decimal" placeholder="0.00"
+              value="${r.amount_usd || ''}" data-field="amount_usd" data-id="${r.id}">
+          </div>
+          <div class="field-group">
+            <label>Курс Y (₽/$)</label>
+            <input type="number" inputmode="decimal" placeholder="0.0000"
+              value="${r.sell_rate || ''}" data-field="sell_rate" data-id="${r.id}">
+          </div>
+        </div>
+        <div class="profit-badge">
+          Профит: <span class="${profitClass}">${(r.amount_usd && r.sell_rate) ? profitFmt : '—'}</span>
+        </div>
+      `;
+      list.appendChild(div);
+    });
+
+    updateSummary();
+    saveDraft();
+  }
+
+  function updateSummary() {
+    const { totalAmt, totalProfit, avgSpread, remainder } = calcSummary();
+    const hasData = rows.some(r => r.amount_usd && r.sell_rate);
+
+    document.getElementById('s-transferred').textContent =
+      totalAmt > 0 ? totalAmt.toFixed(2) + ' $' : '0.00 $';
+
+    document.getElementById('s-remainder').textContent =
+      remainder !== null ? remainder.toFixed(2) + ' $' : '—';
+
+    document.getElementById('s-spread').textContent =
+      hasData ? avgSpread.toFixed(4) + '%' : '—';
+
+    document.getElementById('s-profit').textContent =
+      hasData ? (totalProfit >= 0 ? '+' : '') + totalProfit.toFixed(4) + ' $' : '0.00 $';
+
+    document.getElementById('btn-finish').disabled = !hasData;
+  }
+
+  // ── Добавить строку ───────────────────────────────────────────────────────
+  function addRow(data = {}) {
+    rows.push({
+      id:         nextId++,
+      amount_usd: data.amount_usd || 0,
+      sell_rate:  data.sell_rate  || 0,
+    });
+    renderAll();
+
+    // Фокус на первое поле новой строки
+    requestAnimationFrame(() => {
+      const inputs = document.querySelectorAll('.transfer-row:last-child input');
+      if (inputs[0]) inputs[0].focus();
+    });
+  }
+
+  // ── События ───────────────────────────────────────────────────────────────
+  document.getElementById('btn-add-row').addEventListener('click', () => addRow());
+
+  document.getElementById('transfers-list').addEventListener('click', e => {
+    if (e.target.classList.contains('btn-del')) {
+      const id = parseInt(e.target.dataset.id);
+      rows = rows.filter(r => r.id !== id);
+      renderAll();
+    }
+  });
+
+  document.getElementById('transfers-list').addEventListener('input', e => {
+    const input = e.target;
+    if (!input.dataset.field) return;
+    const id    = parseInt(input.dataset.id);
+    const field = input.dataset.field;
+    const val   = parseFloat(input.value) || 0;
+    const row   = rows.find(r => r.id === id);
+    if (row) {
+      row[field] = val;
+      // Обновить только значок профита без полного ре-рендера
+      const rowEl = input.closest('.transfer-row');
+      const profit = calcProfit(row.amount_usd, row.sell_rate);
+      const badge  = rowEl.querySelector('.profit-badge span');
+      if (row.amount_usd && row.sell_rate) {
+        const profitFmt = (profit >= 0 ? '+' : '') + profit.toFixed(4) + ' $';
+        badge.textContent = profitFmt;
+        badge.className = profit >= 0 ? 'profit-val' : 'profit-val neg';
+      } else {
+        badge.textContent = '—';
+        badge.className = 'profit-val';
+      }
+      updateSummary();
+      saveDraft();
+    }
+  });
+
+  document.getElementById('btn-finish').addEventListener('click', () => {
+    const payload = buildPayload();
+    localStorage.removeItem(draftKey);
+    if (tg) {
+      tg.sendData(JSON.stringify(payload));
+    } else {
+      // Отладка в браузере
+      console.log('payload:', JSON.stringify(payload, null, 2));
+      alert('sendData:\n' + JSON.stringify(payload, null, 2));
+    }
+  });
+
+  // ── localStorage черновик ─────────────────────────────────────────────────
+  function saveDraft() {
+    if (!rows.length) { localStorage.removeItem(draftKey); return; }
+    const data = { rows, nextId, ts: Date.now() };
+    try { localStorage.setItem(draftKey, JSON.stringify(data)); } catch(e) {}
+  }
+
+  function loadDraft() {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch(e) { return null; }
+  }
+
+  function formatTs(ts) {
+    const d = new Date(ts);
+    return d.toLocaleDateString('ru', { day:'2-digit', month:'2-digit' })
+      + ' ' + d.toLocaleTimeString('ru', { hour:'2-digit', minute:'2-digit' });
+  }
+
+  // ── Запуск ────────────────────────────────────────────────────────────────
+  const draft = loadDraft();
+
+  if (draft && draft.rows && draft.rows.length > 0) {
+    const modal = document.getElementById('draft-modal');
+    const info  = document.getElementById('draft-info');
+    const tsStr = draft.ts ? ` (${formatTs(draft.ts)})` : '';
+    info.textContent =
+      `Переводов в черновике: ${draft.rows.length}${tsStr}. Продолжить?`;
+    modal.classList.add('show');
+
+    document.getElementById('btn-resume').addEventListener('click', () => {
+      rows   = draft.rows;
+      nextId = draft.nextId || (rows.length + 1);
+      modal.classList.remove('show');
+      renderAll();
+    });
+
+    document.getElementById('btn-restart').addEventListener('click', () => {
+      localStorage.removeItem(draftKey);
+      modal.classList.remove('show');
+      addRow();
+    });
+  } else {
+    addRow(); // Начать с одной пустой строки
+  }
+</script>
+</body>
+</html>
